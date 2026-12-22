@@ -1,0 +1,22 @@
+Source: lua-resty-core
+Section: net
+Priority: optional
+Maintainer: Xinyue Lu <i@7086.in>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/openresty/lua-resty-core
+
+Package: lua-resty-core
+Architecture: all
+# First n.wtf release with a version-locked Lua module, with and without epoch 2.
+Depends: libluajit-5.1-2,
+         lua-resty-lrucache (>= 0.13-11),
+         nginx-common (>= 1.31.11-2nwtf),
+         nginx-common (<< 2.0) | nginx-common (>= 2:1.31.11-2nwtf),
+         nginx-common (<< 2:2.0),
+         ${misc:Depends}
+Provides: lua5.1-resty-core
+Description: OpenResty Lua API library for the n.wtf Nginx Lua module
+ This package implements Nginx Lua APIs using LuaJIT FFI, including
+ request handling, shared dictionaries, cosockets and TLS functions.

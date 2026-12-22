@@ -7,7 +7,13 @@ use File::Basename;
 
 repeat_each(3);
 
-plan tests => repeat_each() * (blocks() * 6) - 3;
+plan "no_plan";
+
+my $NginxBinary = $ENV{'TEST_NGINX_BINARY'} || 'nginx';
+my $openssl_version = eval { `$NginxBinary -V 2>&1` };
+if ($openssl_version =~ m/BoringSSL/) {
+    $ENV{TEST_NGINX_USE_BORINGSSL} = 1;
+}
 
 $ENV{TEST_NGINX_HTML_DIR} ||= html_dir();
 
@@ -138,11 +144,12 @@ ssl_session_fetch_by_lua\(nginx\.conf:25\):1: ssl fetch sess by lua is running!,
 
         server_tokens off;
     }
+--- skip_eval: 6:$ENV{TEST_NGINX_USE_BORINGSSL}
 --- config
     server_tokens off;
     resolver $TEST_NGINX_RESOLVER ipv6=off;
     lua_ssl_trusted_certificate $TEST_NGINX_CERT_DIR/cert/test.crt;
-    lua_ssl_protocols TLSv1 TLSv1.1 TLSV1.2;
+    lua_ssl_protocols TLSv1 TLSv1.1 TLSV1.2 TLSv1.3;
 
     location /t {
         set $port $TEST_NGINX_MEMCACHED_PORT;
@@ -199,6 +206,7 @@ qr/elapsed in ssl fetch session by lua: 0.(?:09|1[01])\d+,/,
 [error]
 [alert]
 [emerg]
+--- skip_openssl: 6: > 1.1.1w
 
 
 
@@ -302,9 +310,9 @@ qr/my timer run!/s
             return
         end
 
-        local bytes, err = sock:send("flush_all\r\n")
+        local bytes, err = sock:send("get __nil\r\n")
         if not bytes then
-            ngx.log(ngx.ERR, "failed to send flush_all command: ", err)
+            ngx.log(ngx.ERR, "failed to send get command: ", err)
             return
         end
 
@@ -373,14 +381,14 @@ ssl handshake: cdata
 close: 1 nil
 
 --- grep_error_log eval
-qr/received memc reply: OK/s
+qr/received memc reply: END/s
 
 --- grep_error_log_out eval
 [
 '',
-'received memc reply: OK
+'received memc reply: END
 ',
-'received memc reply: OK
+'received memc reply: END
 ',
 ]
 
@@ -388,6 +396,7 @@ qr/received memc reply: OK/s
 [alert]
 [error]
 [emerg]
+--- skip_openssl: 6: > 1.1.1w
 
 
 
@@ -635,6 +644,7 @@ qr/ssl_session_fetch_by_lua\*: sess get cb exit code: 0/s
 should never reached here
 [alert]
 [emerg]
+--- skip_openssl: 6: > 1.1.1w
 
 
 
@@ -804,6 +814,7 @@ ssl_session_fetch_by_lua*: sess get cb exit code: 0
 should never reached here
 [alert]
 [emerg]
+--- skip_openssl: 6: > 1.1.1w
 
 
 
@@ -991,6 +1002,7 @@ ssl store session by lua is running!
 [error]
 [alert]
 [emerg]
+--- skip_openssl: 6: > 1.1.1w
 
 
 
@@ -1399,6 +1411,7 @@ qr/elapsed in ssl_session_fetch_by_lua\*: 0\.(?:09|1[01])\d+,/,
 [error]
 [alert]
 [emerg]
+--- skip_openssl: 6: > 1.1.1w
 
 
 
@@ -1415,10 +1428,10 @@ qr/elapsed in ssl_session_fetch_by_lua\*: 0\.(?:09|1[01])\d+,/,
             return
         end
 
-        local req = "\0\1\0\0\0\1\0\0flush_all\r\n"
+        local req = "\0\1\0\0\0\1\0\0get __nil\r\n"
         local ok, err = sock:send(req)
         if not ok then
-            ngx.log(ngx.ERR, "failed to send flush_all to memc: ", err)
+            ngx.log(ngx.ERR, "failed to send get to memc: ", err)
             return
         end
 
@@ -1485,15 +1498,16 @@ close: 1 nil
 --- grep_error_log_out eval
 [
 '',
-'received memc reply of 12 bytes
+'received memc reply of 13 bytes
 ',
-'received memc reply of 12 bytes
+'received memc reply of 13 bytes
 ',
 ]
 --- no_error_log
 [alert]
 [error]
 [emerg]
+--- skip_openssl: 6: > 1.1.1w
 
 
 
@@ -1695,3 +1709,4 @@ uthread: failed to kill: already waited or killed
 [alert]
 [error]
 [emerg]
+--- skip_openssl: 6: > 1.1.1w

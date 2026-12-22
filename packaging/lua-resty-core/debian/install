@@ -1,0 +1,4 @@
+lib/ngx/*.lua         usr/share/lua/5.1/ngx/
+lib/ngx/ssl/*.lua     usr/share/lua/5.1/ngx/ssl/
+lib/resty/*.lua       usr/share/lua/5.1/resty/
+lib/resty/core/*.lua  usr/share/lua/5.1/resty/core/

@@ -1,0 +1,6 @@
+lua-resty-core (0.1.99.35~rc3-1nwtf) unstable; urgency=medium
+
+  * Package lua-resty-core from OpenResty 1.31.9.1.
+  * Keep upstream module version checks and support both n.wtf epochs.
+
+ -- Xinyue Lu <i@7086.in>  Mon, 21 Dec 2026 16:00:00 -0800

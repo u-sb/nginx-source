@@ -159,7 +159,7 @@ ngx_http_lua_ssl_client_hello_by_lua(ngx_conf_t *cf, ngx_command_t *cmd,
         }
 
         chunkname = ngx_http_lua_gen_chunk_name(cf, "ssl_client_hello_by_lua",
-                                          sizeof("ssl_client_hello_by_lua")- 1,
+                                          sizeof("ssl_client_hello_by_lua") - 1,
                                           &chunkname_len);
         if (chunkname == NULL) {
             return NGX_CONF_ERROR;
@@ -207,7 +207,7 @@ ngx_http_lua_ssl_client_hello_handler(ngx_ssl_conn_t *ssl_conn,
 
         if (cctx->done) {
             ngx_log_debug1(NGX_LOG_DEBUG_HTTP, c->log, 0,
-                           "lua_client_hello_by_lua: "
+                           "ssl_client_hello_by_lua: "
                            "client hello cb exit code: %d",
                            cctx->exit_code);
 
@@ -219,6 +219,19 @@ ngx_http_lua_ssl_client_hello_handler(ngx_ssl_conn_t *ssl_conn,
     }
 
     dd("first time");
+
+#if (nginx_version > 1029001)
+#ifdef SSL_CLIENT_HELLO_SUCCESS
+#if !defined freenginx
+    /* see commit 0373fe5d98c1515640 for more details */
+    rc = ngx_ssl_client_hello_callback(ssl_conn, al, arg);
+
+    if (rc == 0) {
+        return rc;
+    }
+#endif
+#endif
+#endif
 
 #if (nginx_version < 1017009)
     ngx_reusable_connection(c, 0);
@@ -310,7 +323,7 @@ ngx_http_lua_ssl_client_hello_handler(ngx_ssl_conn_t *ssl_conn,
         }
 
         ngx_log_debug2(NGX_LOG_DEBUG_HTTP, c->log, 0,
-                       "lua_client_hello_by_lua: handler return value: %i, "
+                       "ssl_client_hello_by_lua: handler return value: %i, "
                        "client hello cb exit code: %d", rc, cctx->exit_code);
 
         c->log->action = "SSL handshaking";
@@ -341,7 +354,6 @@ ngx_http_lua_ssl_client_hello_handler(ngx_ssl_conn_t *ssl_conn,
 
     return -1;
 
-#if 1
 failed:
 
     if (r && r->pool) {
@@ -353,15 +365,14 @@ failed:
     }
 
     return 0;
-#endif
 }
 
 
 static void
 ngx_http_lua_ssl_client_hello_done(void *data)
 {
-    ngx_connection_t                *c;
-    ngx_http_lua_ssl_ctx_t          *cctx = data;
+    ngx_connection_t        *c;
+    ngx_http_lua_ssl_ctx_t  *cctx = data;
 
     dd("lua ssl client hello done");
 
@@ -382,6 +393,14 @@ ngx_http_lua_ssl_client_hello_done(void *data)
     c->log->action = "SSL handshaking";
 
     ngx_post_event(c->write, &ngx_posted_events);
+
+#if (HAVE_QUIC_SSL_LUA_YIELD_PATCH && NGX_HTTP_V3)
+#   if defined(SSL_ERROR_WANT_CLIENT_HELLO_CB)
+#       if (NGX_QUIC_OPENSSL_COMPAT || NGX_QUIC_OPENSSL_API)
+    ngx_http_lua_resume_quic_ssl_handshake(c);
+#       endif
+#   endif
+#endif
 }
 
 
@@ -398,7 +417,7 @@ ngx_http_lua_ssl_client_hello_aborted(void *data)
     }
 
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, cctx->connection->log, 0,
-                   "lua_client_hello_by_lua: client hello cb aborted");
+                   "ssl_client_hello_by_lua: client hello cb aborted");
 
     cctx->aborted = 1;
     cctx->request->connection->ssl = NULL;
@@ -663,6 +682,103 @@ ngx_http_lua_ffi_ssl_get_client_hello_ext(ngx_http_request_t *r,
 
 
 int
+ngx_http_lua_ffi_ssl_get_client_hello_ext_present(ngx_http_request_t *r,
+    int **extensions, size_t *extensions_len, char **err)
+{
+#ifdef SSL_ERROR_WANT_CLIENT_HELLO_CB
+    ngx_ssl_conn_t          *ssl_conn;
+    int                      got_extensions;
+    size_t                   ext_len;
+    int                     *ext_out;
+    /* OPENSSL will allocate memory for us and make the ext_out point to it */
+
+
+    if (r->connection == NULL || r->connection->ssl == NULL) {
+        *err = "bad request";
+        return NGX_ERROR;
+    }
+
+    ssl_conn = r->connection->ssl->connection;
+    if (ssl_conn == NULL) {
+        *err = "bad ssl conn";
+        return NGX_ERROR;
+    }
+
+    got_extensions = SSL_client_hello_get1_extensions_present(ssl_conn,
+                                                           &ext_out, &ext_len);
+    if (!got_extensions || !ext_out || !ext_len) {
+        *err = "failed SSL_client_hello_get1_extensions_present()";
+        return NGX_DECLINED;
+    }
+
+    *extensions = ngx_palloc(r->connection->pool, sizeof(int) * ext_len);
+    if (*extensions == NULL) {
+        OPENSSL_free(ext_out);
+        *err = "no memory";
+        return NGX_ERROR;
+    }
+
+    ngx_memcpy(*extensions, ext_out, sizeof(int) * ext_len);
+    *extensions_len = ext_len;
+
+    OPENSSL_free(ext_out);
+    return NGX_OK;
+#else
+    *err = "OpenSSL too old to support this function";
+    return NGX_ERROR;
+#endif
+}
+
+
+int ngx_http_lua_ffi_ssl_get_client_hello_ciphers(ngx_http_request_t *r,
+    unsigned short *ciphers,  size_t ciphers_size, char **err)
+{
+#ifdef SSL_ERROR_WANT_CLIENT_HELLO_CB
+    int                      i;
+    size_t                   ciphers_cnt;
+    size_t                   ciphersuites_bytes;
+    ngx_ssl_conn_t          *ssl_conn;
+    const unsigned char     *ciphers_raw;
+
+    if (r->connection == NULL || r->connection->ssl == NULL) {
+        *err = "bad request";
+        return NGX_ERROR;
+    }
+
+    ssl_conn = r->connection->ssl->connection;
+    if (ssl_conn == NULL) {
+        *err = "bad ssl conn";
+        return NGX_ERROR;
+    }
+
+    ciphersuites_bytes = SSL_client_hello_get0_ciphers(ssl_conn, &ciphers_raw);
+
+    if (ciphersuites_bytes == 0) {
+        *err = "failed SSL_client_hello_get0_ciphers()";
+        return NGX_DECLINED;
+    }
+
+    if (ciphersuites_bytes % 2 != 0) {
+        *err = "SSL_client_hello_get0_ciphers() odd ciphersuites_bytes";
+        return NGX_DECLINED;
+    }
+
+    ciphers_cnt = ciphersuites_bytes / 2;
+    ciphers_cnt = ciphers_cnt > ciphers_size ? ciphers_size : ciphers_cnt;
+
+    for (i = 0 ; i < (int) ciphers_cnt ; i++) {
+        ciphers[i] = (ciphers_raw[i * 2] << 8) | ciphers_raw[i * 2 + 1];
+    }
+
+    return ciphers_cnt;
+#else
+    *err = "OpenSSL too old to support this function";
+    return NGX_ERROR;
+#endif
+}
+
+
+int
 ngx_http_lua_ffi_ssl_set_protocols(ngx_http_request_t *r,
     int protocols, char **err)
 {
@@ -721,5 +837,148 @@ ngx_http_lua_ffi_ssl_set_protocols(ngx_http_request_t *r,
 
     return NGX_OK;
 }
+
+
+int
+ngx_http_lua_ffi_ssl_set_ciphers(ngx_http_request_t *r,
+    const char *ciphers, int prefer_server_ciphers, char **err)
+{
+#if defined(SSL_ERROR_WANT_CLIENT_HELLO_CB)
+    int              marked;
+    ngx_int_t        rc;
+    ngx_ssl_conn_t  *ssl_conn, *scratch;
+
+    *err = "OK";
+    if (ciphers == NULL) {
+        *err = "bad ciphers";
+        return NGX_ERROR;
+    }
+
+    if (r->connection == NULL || r->connection->ssl == NULL) {
+        *err = "bad request";
+        return NGX_ERROR;
+    }
+
+    ssl_conn = r->connection->ssl->connection;
+    if (ssl_conn == NULL) {
+        *err = "bad ssl conn";
+        return NGX_ERROR;
+    }
+
+    rc = NGX_ERROR;
+    marked = ERR_set_mark();
+
+    /* Validate first: failed parsing can change SSL state and queue errors. */
+    scratch = SSL_new(SSL_get_SSL_CTX(ssl_conn));
+    if (scratch == NULL) {
+        *err = "SSL_new() failed";
+        goto done;
+    }
+
+    if (SSL_set_cipher_list(scratch, ciphers) == 0
+        || SSL_set_cipher_list(ssl_conn, ciphers) == 0)
+    {
+        *err = "failed to set ciphers";
+        goto done;
+    }
+
+    if (prefer_server_ciphers) {
+        SSL_set_options(ssl_conn, SSL_OP_CIPHER_SERVER_PREFERENCE);
+
+    } else {
+        SSL_clear_options(ssl_conn, SSL_OP_CIPHER_SERVER_PREFERENCE);
+    }
+
+    rc = NGX_OK;
+
+done:
+
+    SSL_free(scratch);
+
+    if (marked) {
+        ERR_pop_to_mark();
+
+    } else {
+        ERR_clear_error();
+    }
+
+    return rc;
+#else
+    *err = "OpenSSL too old to support this function";
+    return NGX_ERROR;
+#endif
+}
+
+
+int
+ngx_http_lua_ffi_ssl_set_ciphersuites(ngx_http_request_t *r,
+    const char *ciphersuites, int prefer_server_ciphers, char **err)
+{
+#if defined(SSL_ERROR_WANT_CLIENT_HELLO_CB) && defined(TLS1_3_VERSION)
+    int              marked;
+    ngx_int_t        rc;
+    ngx_ssl_conn_t  *ssl_conn, *scratch;
+
+    *err = "OK";
+    if (ciphersuites == NULL) {
+        *err = "bad ciphersuites";
+        return NGX_ERROR;
+    }
+
+    if (r->connection == NULL || r->connection->ssl == NULL) {
+        *err = "bad request";
+        return NGX_ERROR;
+    }
+
+    ssl_conn = r->connection->ssl->connection;
+    if (ssl_conn == NULL) {
+        *err = "bad ssl conn";
+        return NGX_ERROR;
+    }
+
+    rc = NGX_ERROR;
+    marked = ERR_set_mark();
+
+    /* Validate first: failed parsing can change SSL state and queue errors. */
+    scratch = SSL_new(SSL_get_SSL_CTX(ssl_conn));
+    if (scratch == NULL) {
+        *err = "SSL_new() failed";
+        goto done;
+    }
+
+    if (SSL_set_ciphersuites(scratch, ciphersuites) == 0
+        || SSL_set_ciphersuites(ssl_conn, ciphersuites) == 0)
+    {
+        *err = "failed to set ciphersuites";
+        goto done;
+    }
+
+    if (prefer_server_ciphers) {
+        SSL_set_options(ssl_conn, SSL_OP_CIPHER_SERVER_PREFERENCE);
+
+    } else {
+        SSL_clear_options(ssl_conn, SSL_OP_CIPHER_SERVER_PREFERENCE);
+    }
+
+    rc = NGX_OK;
+
+done:
+
+    SSL_free(scratch);
+
+    if (marked) {
+        ERR_pop_to_mark();
+
+    } else {
+        ERR_clear_error();
+    }
+
+    return rc;
+#else
+    *err = "OpenSSL too old to support this function";
+    return NGX_ERROR;
+#endif
+}
+
 
 #endif /* NGX_HTTP_SSL */

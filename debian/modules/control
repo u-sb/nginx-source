@@ -22,11 +22,8 @@ Version: 3.3
 
 Module: http-lua
 Homepage: https://github.com/openresty/lua-nginx-module
-Version: 0.10.13
-Patch:
-  openssl-1.1.0.patch
-  discover-luajit-2.1.patch
-Files-Excluded: .gitignore .gitattributes .travis.yml .github
+Version: 0.10.32rc8
+Files-Excluded: .gitignore .gitattributes .github .mergify.yml util/run-ci.sh
 
 Module: http-upstream-fair
 Homepage: https://github.com/gnosek/nginx-upstream-fair

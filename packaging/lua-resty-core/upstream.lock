@@ -1,0 +1,4 @@
+# OpenResty 1.31.9.1 pairs this tag with lua-nginx-module v0.10.32rc8.
+UPSTREAM_URL=https://github.com/openresty/lua-resty-core.git
+UPSTREAM_TAG=v0.1.35rc3
+UPSTREAM_COMMIT=8c8091a829fc5209980821c3845f936851d5c5e5

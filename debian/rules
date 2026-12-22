@@ -142,6 +142,9 @@ override_dh_clean:          $(foreach flavour,$(FLAVOURS),clean.$(flavour)) clea
 override_dh_install:
 	dh_install
 	DH_AUTOSCRIPTDIR=$(CURDIR)/debian/autoscripts debian/debhelper/dh_nginx --in-nginx-tree
+	core_version=$$(dpkg-parsechangelog -lpackaging/lua-resty-core/debian/changelog -SVersion) && \
+		test -n "$$core_version" && \
+		echo "resty:Version=$$core_version" >> debian/libnginx-mod-http-lua.substvars
 
 override_dh_installinit:
 	dh_installinit --no-restart-on-upgrade --no-start --name=nginx

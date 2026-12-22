@@ -98,7 +98,7 @@ License: BSD-2-clause
 
 Files: modules/http-lua/*
 Copyright: 2009-2017, by Xiaozhe Wang (chaoslawful) <chaoslawful@gmail.com>.
-           2009-2024, by Yichun "agentzh" Zhang (章亦春) <agentzh@gmail.com>, OpenResty Inc.
+           2009-2025, by Yichun "agentzh" Zhang (章亦春) <agentzh@gmail.com>, OpenResty Inc.
 License: BSD-2-clause
 
 Files: modules/http-lua/t/lib/CRC32.lua
